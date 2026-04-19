@@ -131,12 +131,12 @@ with st.sidebar:
     # Live grid intensity info box
     effective_grid = get_grid_intensity(selected_state, grid_year)
     st.info(
-        f"**Grid Intensity:** {effective_grid:.3f} kg CO₂/kWh\n\n"
+        f"**Grid Intensity:** {effective_grid:.3f} kg CO\u2082/kWh\n\n"
         f"*(after T&D losses, {selected_state}, {grid_year})*"
     )
 
     st.divider()
-    st.caption("CEA CO₂ Baseline Database Ver 20.0 · IEA EV Outlook 2024 · IPCC AR6 · JEC WtW v5")
+    st.caption("CEA CO\u2082 Baseline Database Ver 20.0 · IEA EV Outlook 2024 · IPCC AR6 · JEC WtW v5")
 
 # ---------------------------------------------------------------------------
 # TABS
@@ -156,7 +156,7 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs([
 # ===========================================================================
 
 with tab1:
-    st.subheader("Well-to-Wheel Lifetime CO₂ — All Powertrains")
+    st.subheader("Well-to-Wheel Lifetime CO\u2082 — All Powertrains")
     st.caption(
         f"State: **{selected_state}** · Grid Year: **{grid_year}** · "
         f"{annual_km:,} km/yr · {vehicle_life} yr vehicle life"
@@ -178,17 +178,17 @@ with tab1:
             marker_color=CATEGORY_COLORS[cat],
             hovertemplate=(
                 "<b>%{y}</b><br>"
-                "Total CO₂: %{x:.1f} t<br>"
+                "Total CO\u2082: %{x:.1f} t<br>"
                 "<extra></extra>"
             ),
         ))
 
     fig1.update_layout(
         title=dict(
-            text="Total Lifetime CO₂ by Powertrain (Manufacturing + Operational)",
+            text="Total Lifetime CO\u2082 by Powertrain (Manufacturing + Operational)",
             font=dict(size=14),
         ),
-        xaxis_title="Total Lifetime CO₂ (tonnes)",
+        xaxis_title="Total Lifetime CO\u2082 (tonnes)",
         yaxis_title="",
         yaxis=dict(categoryorder="total ascending"),
         legend_title="Category",
@@ -204,7 +204,7 @@ with tab1:
     st.plotly_chart(fig1, use_container_width=True)
     st.caption(
         "Sources: Manufacturing — IPCC AR6 Ch.10 (2022), IEA EV Outlook 2024. "
-        "Operational — CEA CO₂ Baseline Ver 20.0 (Dec 2024), JEC WtW v5 (2020). "
+        "Operational — CEA CO\u2082 Baseline Ver 20.0 (Dec 2024), JEC WtW v5 (2020). "
         "Real-world fuel consumption 20–30% above ARAI rated figures."
     )
 
@@ -231,22 +231,22 @@ with tab1:
     # --- Data table ---
     st.subheader("Full Data Table")
     table_df = df[["label", "category", "mfg_co2_t", "operational_co2_t", "total_co2_t", "wtw_g_per_km"]].copy()
+    # FIX: use ASCII "CO2" in column names to avoid pandas Styler Unicode mismatch on Python 3.14
     table_df.columns = [
         "Vehicle", "Category",
-        "Mfg CO₂ (t)", "Operational CO₂ (t)", "Total CO₂ (t)", "WtW g/km"
+        "Mfg CO2 (t)", "Operational CO2 (t)", "Total CO2 (t)", "WtW g/km"
     ]
-    table_df = table_df.sort_values("Total CO₂ (t)")
+    table_df = table_df.sort_values("Total CO2 (t)")
 
+    # FIX: plain st.dataframe — no .style.background_gradient() to avoid Styler subset mismatch
     st.dataframe(
-        table_df.style.background_gradient(subset=["Total CO₂ (t)"], cmap="RdYlGn_r")
-                      .format({"Mfg CO₂ (t)": "{:.1f}", "Operational CO₂ (t)": "{:.1f}",
-                               "Total CO₂ (t)": "{:.1f}", "WtW g/km": "{:.0f}"}),
+        table_df,
         use_container_width=True,
         hide_index=True,
     )
     st.caption(
         "WtW g/km = operational emissions only (excludes manufacturing). "
-        "Total CO₂ includes one-time manufacturing emissions."
+        "Total CO2 includes one-time manufacturing emissions."
     )
 
 
@@ -256,7 +256,7 @@ with tab1:
 
 with tab2:
     st.subheader("Break-even Calculator")
-    st.caption("At what total km does the selected vehicle emit less lifetime CO₂ than the baseline?")
+    st.caption("At what total km does the selected vehicle emit less lifetime CO\u2082 than the baseline?")
 
     col_left, col_right = st.columns([1, 1.6])
 
@@ -290,7 +290,7 @@ with tab2:
             st.metric("Break-even Point", "Never breaks even", delta=None)
             st.markdown(
                 '<div class="callout-worst">This vehicle never achieves lower cumulative '
-                'CO₂ than the baseline within 300,000 km under the selected conditions.</div>',
+                'CO\u2082 than the baseline within 300,000 km under the selected conditions.</div>',
                 unsafe_allow_html=True,
             )
         else:
@@ -344,7 +344,7 @@ with tab2:
             y=b_curve["co2_t"],
             name=be["baseline_label"],
             line=dict(color=CATEGORY_COLORS["ICE"], width=2.5),
-            hovertemplate="km: %{x:,.0f}<br>CO₂: %{y:.2f} t<extra></extra>",
+            hovertemplate="km: %{x:,.0f}<br>CO\u2082: %{y:.2f} t<extra></extra>",
         ))
 
         # Subject vehicle line
@@ -353,7 +353,7 @@ with tab2:
             y=v_curve["co2_t"],
             name=be["vehicle_label"],
             line=dict(color=v_curve["color"], width=2.5),
-            hovertemplate="km: %{x:,.0f}<br>CO₂: %{y:.2f} t<extra></extra>",
+            hovertemplate="km: %{x:,.0f}<br>CO\u2082: %{y:.2f} t<extra></extra>",
         ))
 
         # Break-even vertical line
@@ -384,9 +384,9 @@ with tab2:
                 )
 
         fig2.update_layout(
-            title="Cumulative Lifetime CO₂ vs Total Kilometres Driven",
+            title="Cumulative Lifetime CO\u2082 vs Total Kilometres Driven",
             xaxis_title="Cumulative km",
-            yaxis_title="Cumulative CO₂ (tonnes)",
+            yaxis_title="Cumulative CO\u2082 (tonnes)",
             height=460,
             plot_bgcolor="white",
             paper_bgcolor="white",
@@ -399,7 +399,7 @@ with tab2:
 
         st.plotly_chart(fig2, use_container_width=True)
         st.caption(
-            "Y-intercept = manufacturing CO₂. Slope = operational WtW emissions. "
+            "Y-intercept = manufacturing CO\u2082. Slope = operational WtW emissions. "
             "Dashed vertical line = break-even point. Dotted lines = 5/10/15 year marks at selected annual km."
         )
 
@@ -436,22 +436,22 @@ with tab3:
         y=state_df["state"],
         orientation="h",
         marker_color=state_df["color"],
-        hovertemplate="<b>%{y}</b><br>Effective grid: %{x:.3f} kg CO₂/kWh<extra></extra>",
+        hovertemplate="<b>%{y}</b><br>Effective grid: %{x:.3f} kg CO\u2082/kWh<extra></extra>",
     ))
 
     # Legend annotations
     fig3.add_trace(go.Scatter(x=[None], y=[None], mode="markers",
         marker=dict(size=10, color="#2D9E6B"), name="< 0.50 kg/kWh (Green)"))
     fig3.add_trace(go.Scatter(x=[None], y=[None], mode="markers",
-        marker=dict(size=10, color="#F4D03F"), name="0.50–0.70 kg/kWh (Yellow)"))
+        marker=dict(size=10, color="#F4D03F"), name="0.50\u20130.70 kg/kWh (Yellow)"))
     fig3.add_trace(go.Scatter(x=[None], y=[None], mode="markers",
-        marker=dict(size=10, color="#F4A261"), name="0.70–0.85 kg/kWh (Orange)"))
+        marker=dict(size=10, color="#F4A261"), name="0.70\u20130.85 kg/kWh (Orange)"))
     fig3.add_trace(go.Scatter(x=[None], y=[None], mode="markers",
         marker=dict(size=10, color="#E63946"), name="> 0.85 kg/kWh (Red)"))
 
     fig3.update_layout(
         title="Effective Grid Emission Factor by State (after T&D losses)",
-        xaxis_title="Effective grid intensity (kg CO₂/kWh delivered to charger)",
+        xaxis_title="Effective grid intensity (kg CO\u2082/kWh delivered to charger)",
         yaxis_title="",
         height=560,
         plot_bgcolor="white",
@@ -466,7 +466,7 @@ with tab3:
     st.caption(
         "Grid intensity = generation factor / 0.83 (T&D loss factor). "
         "State generation factors: CEA regional data approximations — CEA does not publish "
-        "official state-level factors. National average: CEA CO₂ Baseline Database Ver 20.0, Dec 2024."
+        "official state-level factors. National average: CEA CO\u2082 Baseline Database Ver 20.0, Dec 2024."
     )
 
     st.divider()
@@ -484,15 +484,15 @@ with tab3:
     bev_display = bev_df[[
         "state", "grid_factor_eff", "bev_total_co2_t", "bev_vs_baseline_label", "breakeven_display"
     ]].copy()
+    # FIX: use ASCII "CO2" in column names to avoid pandas Styler Unicode mismatch on Python 3.14
     bev_display.columns = [
-        "State", "Grid Factor (kg CO₂/kWh)", "BEV Lifetime CO₂ (t)",
+        "State", "Grid Factor (kg CO2/kWh)", "BEV Lifetime CO2 (t)",
         "BEV vs Petrol_NA", "Break-even km"
     ]
 
+    # FIX: plain st.dataframe — no .style.background_gradient() to avoid Styler subset mismatch
     st.dataframe(
-        bev_display.style.background_gradient(
-            subset=["Grid Factor (kg CO₂/kWh)"], cmap="RdYlGn_r"
-        ).format({"Grid Factor (kg CO₂/kWh)": "{:.3f}", "BEV Lifetime CO₂ (t)": "{:.1f}"}),
+        bev_display,
         use_container_width=True,
         hide_index=True,
     )
@@ -516,7 +516,7 @@ with tab3:
 with tab4:
     st.subheader("Future Grid Decarbonisation & BEV Carbon Trajectory")
     st.caption(
-        "How does BEV lifetime CO₂ change as India's grid decarbonises from 2026 to 2050? "
+        "How does BEV lifetime CO\u2082 change as India's grid decarbonises from 2026 to 2050? "
         "Source: WRI India Energy Policy Simulator Working Paper, Aug 2024."
     )
 
@@ -544,7 +544,7 @@ with tab4:
             mode="lines+markers",
             line=state_line_styles[state],
             marker=dict(size=7),
-            hovertemplate=f"<b>BEV ({state})</b><br>Year: %{{x}}<br>CO₂: %{{y:.1f}} t<extra></extra>",
+            hovertemplate=f"<b>BEV ({state})</b><br>Year: %{{x}}<br>CO\u2082: %{{y:.1f}} t<extra></extra>",
         ))
 
         # Find break-even year (where BEV drops below petrol)
@@ -552,7 +552,7 @@ with tab4:
             if val < baseline_co2:
                 fig4.add_annotation(
                     x=yr, y=val,
-                    text=f"✓ Below petrol\n({yr})",
+                    text=f"\u2713 Below petrol\n({yr})",
                     showarrow=True,
                     arrowhead=2,
                     arrowcolor=state_line_styles[state]["color"],
@@ -573,9 +573,9 @@ with tab4:
     )
 
     fig4.update_layout(
-        title="BEV Lifetime CO₂ by Year vs Petrol NA Reference (National Average Grid)",
+        title="BEV Lifetime CO\u2082 by Year vs Petrol NA Reference (National Average Grid)",
         xaxis_title="Grid Scenario Year",
-        yaxis_title=f"Lifetime CO₂ (tonnes, {annual_km:,} km/yr × {vehicle_life} yr)",
+        yaxis_title=f"Lifetime CO\u2082 (tonnes, {annual_km:,} km/yr \u00d7 {vehicle_life} yr)",
         height=480,
         plot_bgcolor="white",
         paper_bgcolor="white",
@@ -588,7 +588,7 @@ with tab4:
 
     st.plotly_chart(fig4, use_container_width=True)
     st.caption(
-        "BEV manufacturing CO₂ held constant. Operational CO₂ varies with national grid trajectory. "
+        "BEV manufacturing CO\u2082 held constant. Operational CO\u2082 varies with national grid trajectory. "
         "State factors scale proportionally from 2026 baseline as grid decarbonises. "
         "Source: WRI India Energy Policy Simulator (Aug 2024), CEA Ver 20.0 (Dec 2024)."
     )
@@ -631,11 +631,11 @@ with tab4:
     fig5.add_trace(go.Scatter(
         x=leakage_rates_pct,
         y=cng_co2_vals,
-        name="CNG Dedicated (lifetime CO₂)",
+        name="CNG Dedicated (lifetime CO\u2082)",
         mode="lines+markers",
         line=dict(color="#F4A261", width=2.5),
         marker=dict(size=7),
-        hovertemplate="Leakage: %{x:.1f}%<br>CO₂: %{y:.1f} t<extra></extra>",
+        hovertemplate="Leakage: %{x:.1f}%<br>CO\u2082: %{y:.1f} t<extra></extra>",
     ))
 
     # Current slider value marker
@@ -643,7 +643,7 @@ with tab4:
     fig5.add_trace(go.Scatter(
         x=[leakage_pct],
         y=[cng_current],
-        name=f"Selected: {leakage_pct:.1f}% → {cng_current:.1f} t",
+        name=f"Selected: {leakage_pct:.1f}% \u2192 {cng_current:.1f} t",
         mode="markers",
         marker=dict(size=14, color="#E63946", symbol="diamond"),
     ))
@@ -669,9 +669,9 @@ with tab4:
         )
 
     fig5.update_layout(
-        title="CNG Lifetime CO₂ vs Methane Leakage Rate",
+        title="CNG Lifetime CO\u2082 vs Methane Leakage Rate",
         xaxis_title="Methane Leakage Rate (%)",
-        yaxis_title=f"Lifetime CO₂ (tonnes, {annual_km:,} km/yr × {vehicle_life} yr)",
+        yaxis_title=f"Lifetime CO\u2082 (tonnes, {annual_km:,} km/yr \u00d7 {vehicle_life} yr)",
         height=400,
         plot_bgcolor="white",
         paper_bgcolor="white",
@@ -686,12 +686,12 @@ with tab4:
 
     if crossover_pct is not None:
         st.warning(
-            f"⚠️ At **{crossover_pct:.1f}% methane leakage**, CNG's lifetime CO₂ equals or exceeds petrol "
+            f"\u26a0\ufe0f At **{crossover_pct:.1f}% methane leakage**, CNG's lifetime CO\u2082 equals or exceeds petrol "
             f"({petrol_co2:.1f} t) under the selected conditions. "
             "India's actual leakage rate is an unquantified research gap."
         )
     else:
-        st.success("Under these conditions, CNG stays below petrol CO₂ across all leakage rates modelled (0.5–5.0%).")
+        st.success("Under these conditions, CNG stays below petrol CO\u2082 across all leakage rates modelled (0.5\u20135.0%).")
 
     st.caption(
         "Leakage penalty: methane GWP100 = 25 (IPCC AR6). "

@@ -148,6 +148,10 @@ State-level grid emission factors are research approximations derived from CEA r
 
 ## Author
 
+**Aratrik Ghosh**
+
+Live demo: https://india-wtw-powertrain-analysis-dtpjvgrv7s6jjdsyj3nwsi.streamlit.app
+
 ---
 
 *Built with Python, Streamlit, and Plotly. Data from CEA, IPCC AR6, IEA, NITI Aayog, JEC, and WRI India.*

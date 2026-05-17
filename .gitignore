@@ -206,7 +206,7 @@ marimo/_static/
 marimo/_lsp/
 __marimo__/
 
-# Audit Check Files
+# Audit Check Files for testing with opencode agent or by command prompt/powershell on windows
 audit_check.py
 audit_check2.py
 audit_check3.py

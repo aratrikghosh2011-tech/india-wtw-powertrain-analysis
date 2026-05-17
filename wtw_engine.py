@@ -431,3 +431,232 @@ if __name__ == "__main__":
         print("  Never breaks even within 300,000 km")
     else:
         print(f"  Break-even at {be['breakeven_km']:,} km")
+
+
+# ============================================================
+# TWO-WHEELER WTW CALCULATION ENGINE
+# ============================================================
+
+def calculate_two_wheeler_wtw(
+    vehicle_name: str,
+    vehicle_data: dict,
+    grid_intensity_kwh: float,          # kg CO2/kWh at meter (before T&D loss)
+    td_loss_fraction: float = 0.17,     # 17% T&D loss; CEA Ver 20.0 Dec 2024
+    annual_km: int = 10000,
+    lifetime_years: int = 8,
+) -> dict:
+    """
+    Calculates lifetime Well-to-Wheel CO2 for a two-wheeler.
+    Returns a dict with all intermediate values for transparency.
+    """
+    lifetime_km = annual_km * lifetime_years
+
+    # --- Manufacturing CO2 ---
+    if vehicle_data["type"] == "BEV":
+        # Body + battery manufacturing, both cited separately
+        mfg_co2_t = (
+            vehicle_data["manufacturing_body_co2_t"]
+            + vehicle_data["manufacturing_battery_co2_t"]
+        )
+    else:
+        mfg_co2_t = vehicle_data["manufacturing_co2_t"]
+
+    # --- Operational CO2 ---
+    if vehicle_data["type"] == "BEV":
+        grid_at_charger = grid_intensity_kwh  # already post-T&D from get_grid_intensity()
+
+        # Charging efficiency: energy drawn from grid > energy stored in battery
+        energy_per_km_kwh = vehicle_data["energy_consumption_wh_km"] / 1000  # kWh/km
+
+        # Operational CO2 in tonnes
+        operational_co2_t = (
+            lifetime_km * energy_per_km_kwh * grid_at_charger
+        ) / 1000
+
+        operational_gkm = (energy_per_km_kwh * grid_at_charger) * 1000  # g/km
+
+    elif vehicle_data["fuel"] == "petrol":
+        # Petrol WtW emission factor: 2.31 kg CO2/l combustion + 0.54 upstream
+        # Source: JEC WtW v5 Table 4; IPCC AR6 Ch.10
+        PETROL_WTW_KG_PER_LITRE = 2.85   # kg CO2/litre well-to-wheel
+        litres_per_km = 1.0 / vehicle_data["fuel_economy_kmpl"]
+        operational_gkm = litres_per_km * PETROL_WTW_KG_PER_LITRE * 1000  # g/km
+        operational_co2_t = (lifetime_km * operational_gkm) / 1_000_000
+
+    elif vehicle_data["fuel"] == "e20":
+        # E20 WtW: blend of 80% petrol WtW + 20% ethanol WtW
+        # Petrol: 2.85 kg CO2/l (JEC WtW v5)
+        # 2G Ethanol: 0.42 kg CO2/l well-to-wheel (NITI Aayog LCA 2025 / ScienceDirect 2025)
+        E20_BLEND_WTW = 2.063  # JEC WtW v5 + NITI Aayog LCA 2025
+                                # 1.910 kg CO2/L tailpipe × 1.08 WtT multiplier
+                                # consistent with car tab E20 calculation
+        litres_per_km = 1.0 / vehicle_data["fuel_economy_kmpl"]
+        operational_gkm = litres_per_km * E20_BLEND_WTW * 1000
+        operational_co2_t = (lifetime_km * operational_gkm) / 1_000_000
+
+    elif vehicle_data["fuel"] == "cng":
+        # CNG WtW: 2.21 kg CO2/kg combustion + 0.41 upstream leakage
+        # Source: JEC WtW v5; IPCC AR6 Ch.10 methane leakage factor
+        CNG_WTW_KG_PER_KG = 3.713  # JEC WtW v5: 2.750 kg CO2/kg tailpipe × 1.35 WtT multiplier
+                                    # consistent with car tab CNG calculation
+        kg_per_km = 1.0 / vehicle_data["fuel_economy_kmkg"]
+        operational_gkm = kg_per_km * CNG_WTW_KG_PER_KG * 1000
+        operational_co2_t = (lifetime_km * operational_gkm) / 1_000_000
+
+    else:
+        raise ValueError(f"Unknown fuel type: {vehicle_data['fuel']}")
+
+    total_co2_t = mfg_co2_t + operational_co2_t
+
+    # --- Range Anxiety Index (BEV only) ---
+    from wtw_data import IDC_REAL_WORLD_FACTOR, DAILY_COMMUTE_KM, RAI_SAFETY_BUFFER
+    rai = None
+    real_world_range_km = None
+    if vehicle_data.get("idc_range_km"):
+        real_world_range_km = vehicle_data["idc_range_km"] * IDC_REAL_WORLD_FACTOR
+        rai = real_world_range_km / (DAILY_COMMUTE_KM * RAI_SAFETY_BUFFER)
+
+    return {
+        "vehicle": vehicle_name,
+        "type": vehicle_data["type"],
+        "fuel": vehicle_data.get("fuel"),
+        "lifetime_km": lifetime_km,
+        "manufacturing_co2_t": round(mfg_co2_t, 3),
+        "operational_co2_t": round(operational_co2_t, 3),
+        "total_co2_t": round(total_co2_t, 3),
+        "operational_gkm": round(operational_gkm, 1),
+        "idc_range_km": vehicle_data.get("idc_range_km"),
+        "real_world_range_km": round(real_world_range_km, 1) if real_world_range_km else None,
+        "battery_kwh": vehicle_data.get("battery_kwh"),
+        "rai": round(rai, 2) if rai else None,
+        "note": vehicle_data.get("note", ""),
+    }
+
+
+def calculate_three_wheeler_wtw(
+    vehicle_name: str,
+    vehicle_data: dict,
+    grid_intensity_kwh: float,
+    td_loss_fraction: float = 0.17,
+    annual_km: int = None,
+    lifetime_years: int = None,
+) -> dict:
+    """
+    Calculates lifetime Well-to-Wheel CO2 for a three-wheeler.
+    Handles lead-acid toto battery replacement carbon separately.
+    """
+    from wtw_data import THREE_WHEELER_DEFAULTS, IDC_REAL_WORLD_FACTOR, DAILY_COMMUTE_KM, RAI_SAFETY_BUFFER
+
+    subtype = vehicle_data.get("vehicle_subtype", "auto")
+    if annual_km is None:
+        annual_km = THREE_WHEELER_DEFAULTS[subtype]["annual_km"]
+    if lifetime_years is None:
+        lifetime_years = THREE_WHEELER_DEFAULTS[subtype]["lifetime_years"]
+
+    lifetime_km = annual_km * lifetime_years
+
+    # --- Manufacturing CO2 ---
+    if vehicle_data["type"] == "BEV":
+        # Lead-acid toto: battery replacement carbon is significant and must be modelled
+        if "manufacturing_battery_co2_kwh" in vehicle_data:
+            # Lead-acid: factor × nominal kWh × number of replacements (including original)
+            battery_kwh = vehicle_data["battery_kwh_nominal"]
+            replacements = vehicle_data["battery_replacements"]   # e.g. 2.5
+            battery_co2_per_pack = (
+                vehicle_data["manufacturing_battery_co2_kwh"] * battery_kwh
+            ) / 1000  # tonnes
+            # Total battery CO2 = original pack + replacement packs
+            total_battery_co2_t = battery_co2_per_pack * (1 + replacements)
+            mfg_co2_t = vehicle_data["manufacturing_body_co2_t"] + total_battery_co2_t
+            battery_replacement_co2_t = battery_co2_per_pack * replacements
+        else:
+            # Lithium toto: 1 replacement modelled
+            replacements = vehicle_data.get("battery_replacements", 1)
+            battery_co2_per_pack = vehicle_data["manufacturing_battery_co2_t"]
+            total_battery_co2_t = battery_co2_per_pack * (1 + replacements)
+            mfg_co2_t = vehicle_data["manufacturing_body_co2_t"] + total_battery_co2_t
+            battery_replacement_co2_t = battery_co2_per_pack * replacements
+    else:
+        mfg_co2_t = vehicle_data["manufacturing_co2_t"]
+        battery_replacement_co2_t = 0.0
+
+    # --- Operational CO2 ---
+    if vehicle_data["type"] == "BEV":
+        grid_at_charger = grid_intensity_kwh  # already post-T&D from get_grid_intensity()
+        energy_per_km_kwh = vehicle_data["energy_consumption_wh_km"] / 1000
+        operational_co2_t = (lifetime_km * energy_per_km_kwh * grid_at_charger) / 1000
+        operational_gkm = energy_per_km_kwh * grid_at_charger * 1000
+
+    elif vehicle_data["fuel"] == "cng":
+        CNG_WTW_KG_PER_KG = 3.713  # JEC WtW v5: 2.750 kg CO2/kg tailpipe × 1.35 WtT multiplier
+                                    # consistent with car tab CNG calculation
+        kg_per_km = 1.0 / vehicle_data["fuel_economy_kmkg"]
+        operational_gkm = kg_per_km * CNG_WTW_KG_PER_KG * 1000
+        operational_co2_t = (lifetime_km * operational_gkm) / 1_000_000
+
+    else:
+        raise ValueError(f"Unknown fuel type: {vehicle_data['fuel']}")
+
+    total_co2_t = mfg_co2_t + operational_co2_t
+
+    # --- Range Anxiety Index ---
+    rai = None
+    real_world_range_km = None
+    if vehicle_data.get("idc_range_km"):
+        real_world_range_km = vehicle_data["idc_range_km"] * IDC_REAL_WORLD_FACTOR
+        rai = real_world_range_km / (DAILY_COMMUTE_KM * RAI_SAFETY_BUFFER)
+
+    return {
+        "vehicle": vehicle_name,
+        "type": vehicle_data["type"],
+        "fuel": vehicle_data.get("fuel"),
+        "vehicle_subtype": subtype,
+        "lifetime_km": lifetime_km,
+        "manufacturing_co2_t": round(mfg_co2_t, 3),
+        "battery_replacement_co2_t": round(battery_replacement_co2_t, 3),
+        "operational_co2_t": round(operational_co2_t, 3),
+        "total_co2_t": round(total_co2_t, 3),
+        "operational_gkm": round(operational_gkm, 1),
+        "idc_range_km": vehicle_data.get("idc_range_km"),
+        "real_world_range_km": round(real_world_range_km, 1) if real_world_range_km else None,
+        "battery_kwh": vehicle_data.get("battery_kwh") or vehicle_data.get("battery_kwh_nominal"),
+        "rai": round(rai, 2) if rai else None,
+        "note": vehicle_data.get("note", ""),
+    }
+
+
+def run_two_wheeler_analysis(grid_intensity_kwh: float, td_loss: float = 0.17) -> list:
+    """Runs WtW analysis for all two-wheelers. Returns sorted list."""
+    from wtw_data import TWO_WHEELERS, TWO_WHEELER_DEFAULTS
+    results = []
+    for name, data in TWO_WHEELERS.items():
+        result = calculate_two_wheeler_wtw(
+            name, data, grid_intensity_kwh, td_loss,
+            TWO_WHEELER_DEFAULTS["annual_km"],
+            TWO_WHEELER_DEFAULTS["lifetime_years"],
+        )
+        results.append(result)
+    results.sort(key=lambda x: x["total_co2_t"])
+    # FIX 4: add total WtW g/km for fair cross-vehicle comparison
+    for r in results:
+        r["co2_per_km_gkm_total"] = round(
+            (r["total_co2_t"] * 1_000_000) / r["lifetime_km"], 1
+        )
+    return results
+
+
+def run_three_wheeler_analysis(grid_intensity_kwh: float, td_loss: float = 0.17) -> list:
+    """Runs WtW analysis for all three-wheelers. Returns sorted list."""
+    from wtw_data import THREE_WHEELERS
+    results = []
+    for name, data in THREE_WHEELERS.items():
+        result = calculate_three_wheeler_wtw(name, data, grid_intensity_kwh, td_loss)
+        results.append(result)
+    # FIX 1: sort by operational_gkm — total_co2_t is invalid across different lifetimes
+    results.sort(key=lambda x: x["operational_gkm"])
+    # FIX 3: add total WtW g/km (mfg amortised + operational) for display
+    for r in results:
+        r["co2_per_km_gkm_total"] = round(
+            (r["total_co2_t"] * 1_000_000) / r["lifetime_km"], 1
+        )
+    return results

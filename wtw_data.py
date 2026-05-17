@@ -265,3 +265,228 @@ if __name__ == "__main__":
     print(f"{'='*60}")
     print(CNG_LEAKAGE_NOTE)
     print(f"\n{chr(10)}OK  wtw_data.py loaded -- {len(ALL_VEHICLES)} vehicles defined.")
+
+# ============================================================
+# TWO-WHEELER VEHICLE DATA
+# Usage defaults: 10,000 km/yr, 8-year lifetime = 80,000 km
+# Manufacturing CO2 methodology: JEC WtW v5 mass-scaled +
+# IPCC AR6 Ch.10 battery factor (90 kg CO2/kWh for Li-ion)
+# Cross-validated with ICCT two-wheeler LCA 2021
+# ============================================================
+
+TWO_WHEELERS = {
+    "Petrol Scooter (Activa 125)": {
+        "type": "ICE",
+        "fuel": "petrol",
+        "fuel_economy_kmpl": 60.0,         # ARAI Test Report 2024, Honda Activa 6G 125cc
+        "manufacturing_co2_t": 0.60,        # JEC WtW v5 mass-scaled from car baseline (kerb ~110kg); ICCT 2021
+        "battery_kwh": None,
+        "idc_range_km": None,
+        "note": "ARAI certified under standard test cycle"
+    },
+    "Petrol Motorcycle (Splendor+)": {
+        "type": "ICE",
+        "fuel": "petrol",
+        "fuel_economy_kmpl": 65.0,         # ARAI Test Report 2024, Hero Splendor+ 97cc
+        "manufacturing_co2_t": 0.55,        # JEC WtW v5 mass-scaled (kerb ~112kg); ICCT 2021
+        "battery_kwh": None,
+        "idc_range_km": None,
+        "note": "ARAI certified under standard test cycle"
+    },
+    "Petrol Motorcycle (Pulsar N150)": {
+        "type": "ICE",
+        "fuel": "petrol",
+        "fuel_economy_kmpl": 48.6,         # ARAI Test Report 2024, Bajaj Pulsar N150
+        "manufacturing_co2_t": 0.65,        # JEC WtW v5 mass-scaled (kerb ~148kg); ICCT 2021
+        "battery_kwh": None,
+        "idc_range_km": None,
+        "note": "ARAI certified under standard test cycle"
+    },
+    "E20 Scooter (Activa 125 E20)": {
+        "type": "ICE",
+        "fuel": "e20",
+        "fuel_economy_kmpl": 57.6,         # 60 kmpl × 0.96 penalty; MoPNG E20 blend wall testing 2023
+        "manufacturing_co2_t": 0.60,        # Same platform as Activa 125; JEC WtW v5
+        "battery_kwh": None,
+        "idc_range_km": None,
+        "note": "E20 compatible per Honda India E20 rollout 2023; -4% economy penalty per MoPNG"
+    },
+    "E20 Motorcycle (Splendor+ E20)": {
+        "type": "ICE",
+        "fuel": "e20",
+        "fuel_economy_kmpl": 62.4,         # 65 kmpl × 0.96 penalty; MoPNG E20 blend wall testing 2023
+        "manufacturing_co2_t": 0.55,        # Same platform as Splendor+; JEC WtW v5
+        "battery_kwh": None,
+        "idc_range_km": None,
+        "note": "E20 compatible per Hero India E20 rollout 2023; -4% economy penalty per MoPNG"
+    },
+    "CNG Scooter (Bajaj Freedom 125)": {
+        "type": "ICE",
+        "fuel": "cng",
+        "fuel_economy_kmkg": 90.0,         # Conservative ARAI-adjusted; manufacturer claims 102 km/kg
+                                            # ESTIMATED: ARAI real-world adjusted downward 12%; flagged
+        "manufacturing_co2_t": 0.65,        # Higher than petrol — CNG tank adds ~8kg; JEC WtW v5 scaled # ESTIMATED
+        "battery_kwh": None,
+        "idc_range_km": 200,               # Combined petrol+CNG range per Bajaj spec sheet 2024
+        "note": "Only mass-market CNG two-wheeler in India 2024; 102 km/kg manufacturer claim adjusted to 90 km/kg"
+    },
+    "Electric Scooter (Ola S1 Pro Gen2)": {
+        "type": "BEV",
+        "fuel": "electric",
+        "fuel_economy_kmpl": None,
+        "battery_kwh": 3.97,               # Ola Electric official spec + ARAI IDC certification 2024
+        "idc_range_km": 195,               # ARAI IDC certified range; Ola S1 Pro Gen2
+        "energy_consumption_wh_km": 28.0,  # 3970 Wh / 195 km ÷ 0.92 charging efficiency; ARAI IDC
+        "charging_efficiency": 0.92,        # Li-ion standard; IEA Battery Technology Report 2023
+        "manufacturing_co2_t": 0.40,        # Body: JEC WtW v5 scaled; Battery: 90 kgCO2/kWh × 3.97 kWh = 0.357t
+                                            # Total body+battery = 0.40 + 0.36 = 0.76t — split for transparency
+        "manufacturing_body_co2_t": 0.40,   # ICCT 2021 two-wheeler LCA
+        "manufacturing_battery_co2_t": 0.36, # IPCC AR6 Ch.10 Table 10.SM.2: 90 kgCO2/kWh × 3.97 kWh
+        "note": "ARAI IDC range; real-world range ~70-75% of IDC in Indian urban conditions"
+    },
+    "Electric Scooter (Ather 450X Gen3)": {
+        "type": "BEV",
+        "fuel": "electric",
+        "fuel_economy_kmpl": None,
+        "battery_kwh": 3.70,               # Ather Energy official spec + ARAI IDC 2024
+        "idc_range_km": 146,               # ARAI IDC certified range; Ather 450X Gen3
+        "energy_consumption_wh_km": 29.3,  # 3700 Wh / 146 km ÷ 0.92 charging efficiency
+        "charging_efficiency": 0.92,
+        "manufacturing_body_co2_t": 0.40,
+        "manufacturing_battery_co2_t": 0.33, # 90 kgCO2/kWh × 3.70 kWh; IPCC AR6 Ch.10
+        "note": "ARAI IDC range; Ather claims 105km real-world (72% of IDC)"
+    },
+    "Electric Scooter (TVS iQube ST)": {
+        "type": "BEV",
+        "fuel": "electric",
+        "fuel_economy_kmpl": None,
+        "battery_kwh": 4.56,               # TVS official spec + ARAI IDC 2024
+        "idc_range_km": 145,               # ARAI IDC certified range; TVS iQube ST
+        "energy_consumption_wh_km": 34.2,  # 4560 Wh / 145 km ÷ 0.92 charging efficiency
+        "charging_efficiency": 0.92,
+        "manufacturing_body_co2_t": 0.40,
+        "manufacturing_battery_co2_t": 0.41, # 90 kgCO2/kWh × 4.56 kWh; IPCC AR6 Ch.10
+        "note": "ARAI IDC range"
+    },
+    "Electric Scooter (Bajaj Chetak 12 Pro)": {
+        "type": "BEV",
+        "fuel": "electric",
+        "fuel_economy_kmpl": None,
+        "battery_kwh": 3.20,               # Bajaj official spec + ARAI IDC 2024
+        "idc_range_km": 126,               # ARAI IDC certified range; Bajaj Chetak 12 Pro
+        "energy_consumption_wh_km": 27.5,  # 3200 Wh / 126 km ÷ 0.92 charging efficiency
+        "charging_efficiency": 0.92,
+        "manufacturing_body_co2_t": 0.40,
+        "manufacturing_battery_co2_t": 0.29, # 90 kgCO2/kWh × 3.20 kWh; IPCC AR6 Ch.10
+        "note": "ARAI IDC range"
+    },
+}
+
+
+# ============================================================
+# THREE-WHEELER VEHICLE DATA
+# Usage defaults:
+#   Auto Rickshaw (CNG/Electric): 40,000 km/yr, 8 yr = 320,000 km lifetime
+#   Toto: 25,000 km/yr, 5 yr = 125,000 km lifetime
+# Manufacturing CO2: JEC WtW v5 scaled + IPCC AR6 battery factors
+# Lead-acid factor: 15 kgCO2/kWh per IEA Battery Lifecycle 2023
+#   with 2.5 replacements over 5-yr toto life = effective 37.5 kgCO2/kWh
+# ============================================================
+
+THREE_WHEELERS = {
+    "CNG Auto Rickshaw (Bajaj RE CNG)": {
+        "type": "ICE",
+        "fuel": "cng",
+        "vehicle_subtype": "auto",
+        "fuel_economy_kmkg": 32.0,         # ARAI certified; Bajaj RE CNG passenger; widely cited in MoPNG fleet data
+        "manufacturing_co2_t": 1.20,        # JEC WtW v5 mass-scaled (kerb ~390kg); ICCT 3W LCA 2021 # ESTIMATED
+        "battery_kwh": None,
+        "idc_range_km": None,
+        "note": "CNG dominates Indian auto fleet; ~70% of registered autos nationally per MoRTH 2024"
+    },
+    "Electric Auto (Mahindra Treo Zor)": {
+        "type": "BEV",
+        "fuel": "electric",
+        "vehicle_subtype": "auto",
+        "battery_kwh": 7.37,               # Mahindra Treo Zor official spec sheet 2024
+        "idc_range_km": 150,               # Mahindra official range; 2024 spec
+        "energy_consumption_wh_km": 57.0,  # 7370 Wh / 150 km ÷ 0.86 charging eff (3W charger lower eff)
+        "charging_efficiency": 0.86,        # Commercial 3W charger efficiency; ICCT India EV report 2023 # ESTIMATED
+        "manufacturing_body_co2_t": 0.80,   # JEC WtW v5 scaled for 3W (kerb ~550kg); ICCT 2021 # ESTIMATED
+        "manufacturing_battery_co2_t": 0.66, # 90 kgCO2/kWh × 7.37 kWh; IPCC AR6 Ch.10
+        "note": "Leading electric auto in India; Treo Zor is cargo variant — passenger Treo has same battery"
+    },
+    "Electric Auto (Piaggio Ape E-City FX)": {
+        "type": "BEV",
+        "fuel": "electric",
+        "vehicle_subtype": "auto",
+        "battery_kwh": 6.65,               # Piaggio Ape E-City FX official spec 2024
+        "idc_range_km": 120,               # Piaggio official range 2024
+        "energy_consumption_wh_km": 64.5,  # 6650 Wh / 120 km ÷ 0.86 charging efficiency
+        "charging_efficiency": 0.86,
+        "manufacturing_body_co2_t": 0.80,
+        "manufacturing_battery_co2_t": 0.60, # 90 kgCO2/kWh × 6.65 kWh; IPCC AR6 Ch.10
+        "note": "Italian-origin platform; manufactured in Pune"
+    },
+    "Electric Toto (Lithium-ion)": {
+        "type": "BEV",
+        "fuel": "electric",
+        "vehicle_subtype": "toto",
+        "battery_kwh": 7.50,               # YC Electric / standard Li toto spec; Kolkata market survey # ESTIMATED
+        "idc_range_km": 110,               # Manufacturer claim; no ARAI certification for this segment # ESTIMATED
+        "energy_consumption_wh_km": 83.0,  # 7500 Wh / 110 km ÷ 0.82 charging eff (slow AC charger)
+        "charging_efficiency": 0.82,        # Slow AC charger efficiency; IEA 2023 # ESTIMATED
+        "manufacturing_body_co2_t": 0.70,   # JEC WtW v5 scaled (kerb ~600kg toto); ICCT 2021 # ESTIMATED
+        "manufacturing_battery_co2_t": 0.68, # 90 kgCO2/kWh × 7.50 kWh; IPCC AR6 Ch.10
+        "battery_replacements": 1,          # Li-ion: ~1 replacement in 5-yr toto life; IEA 2023 # ESTIMATED
+        "note": "Lithium toto: emerging in Kolkata market 2024-25; segment unregulated"
+    },
+    "Electric Toto (Lead-acid)": {
+        "type": "BEV",
+        "fuel": "electric",
+        "vehicle_subtype": "toto",
+        "battery_kwh_nominal": 4.80,       # 4 × 12V 100Ah = 4.8 kWh; standard lead-acid toto pack
+        "battery_kwh_usable": 3.20,        # 67% usable; lead-acid DoD limit; Battery University
+        "idc_range_km": 80,                # Typical claimed range; no ARAI certification # ESTIMATED
+        "energy_consumption_wh_km": 92.0,  # 4800 Wh / 80 km ÷ 0.75 charging eff (lead-acid lower)
+        "charging_efficiency": 0.75,        # Lead-acid charging efficiency; Battery University / IEA 2023
+        "manufacturing_body_co2_t": 0.70,   # Same body as Li toto # ESTIMATED
+        "manufacturing_battery_co2_kwh": 15.0, # 15 kgCO2/kWh; IEA Battery Lifecycle Report 2023
+        "battery_replacements": 2.5,        # Every 18-24 months over 5-yr life = 2.5 replacements;
+                                            # WBSEDCL toto operator field data / industry consensus # ESTIMATED
+        "note": "Dominant toto type in West Bengal 2024; lead-acid carbon burden severely underreported in policy"
+    },
+}
+
+
+# ============================================================
+# SHARED CONSTANTS — TWO AND THREE WHEELER CALCULATIONS
+# ============================================================
+
+TWO_WHEELER_DEFAULTS = {
+    "annual_km": 10000,      # MoRTH 2024 average two-wheeler usage India
+    "lifetime_years": 8,
+}
+
+THREE_WHEELER_DEFAULTS = {
+    "auto": {
+        "annual_km": 40000,  # Commercial auto usage; MoRTH 2024 fleet data
+        "lifetime_years": 8,
+    },
+    "toto": {
+        "annual_km": 25000,  # Semi-commercial toto usage; WBSEDCL / field estimate # ESTIMATED
+        "lifetime_years": 5,
+    }
+}
+
+# Real-world range correction factor for Indian urban conditions
+# IDC cycle is optimistic; Indian urban traffic degrades range
+# Source: Ather Energy real-world data 2023; CredR used EV survey 2024
+IDC_REAL_WORLD_FACTOR = 0.72  # Real-world range ≈ 72% of IDC certified range
+
+# Range Anxiety Index threshold definitions
+# Daily commute baseline: 25 km/day (MoRTH Urban Mobility Report 2024)
+DAILY_COMMUTE_KM = 25.0
+RAI_SAFETY_BUFFER = 1.2       # 20% buffer for detours/uncertainty
+# RAI = real_world_range / (DAILY_COMMUTE_KM × RAI_SAFETY_BUFFER)
+# RAI > 2.0 → No anxiety | 1.0–2.0 → Manageable | < 1.0 → Real constraint

@@ -21,6 +21,10 @@ from wtw_data import (
     ALL_VEHICLES,
     GRID_SCENARIOS,
     CNG_LEAKAGE_NOTE,
+    TWO_WHEELERS,
+    THREE_WHEELERS,
+    TWO_WHEELER_DEFAULTS,
+    THREE_WHEELER_DEFAULTS,
 )
 from wtw_engine import (
     get_grid_intensity,
@@ -31,6 +35,10 @@ from wtw_engine import (
     get_future_scenario_data,
     get_lifetime_co2,
     get_operational_co2_per_km,
+    run_two_wheeler_analysis,
+    run_three_wheeler_analysis,
+    calculate_two_wheeler_wtw,
+    calculate_three_wheeler_wtw,
 )
 
 # ---------------------------------------------------------------------------
@@ -130,24 +138,31 @@ with st.sidebar:
 
     # Live grid intensity info box
     effective_grid = get_grid_intensity(selected_state, grid_year)
+    grid_intensity = effective_grid   # alias used by two-wheeler / three-wheeler tabs
     st.info(
         f"**Grid Intensity:** {effective_grid:.3f} kg CO\u2082/kWh\n\n"
         f"*(after T&D losses, {selected_state}, {grid_year})*"
     )
 
     st.divider()
+    st.caption(
+    "Note: Annual km and vehicle life sliders apply to "
+    "the car analysis tabs only. Two-wheeler and "
+    "three-wheeler tabs use fixed category defaults.")
     st.caption("CEA CO\u2082 Baseline Database Ver 20.0 · IEA EV Outlook 2024 · IPCC AR6 · JEC WtW v5")
 
 # ---------------------------------------------------------------------------
 # TABS
 # ---------------------------------------------------------------------------
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab_two_wheeler, tab_three_wheeler = st.tabs([
     "🔍 Compare All Vehicles",
     "⚖️ Break-even Calculator",
     "🗺️ State Grid Analysis",
     "📅 Future Grid Scenarios",
     "📋 Methodology & Citations",
+    "Two-Wheelers",
+    "Three-Wheelers",
 ])
 
 
@@ -231,14 +246,12 @@ with tab1:
     # --- Data table ---
     st.subheader("Full Data Table")
     table_df = df[["label", "category", "mfg_co2_t", "operational_co2_t", "total_co2_t", "wtw_g_per_km"]].copy()
-    # FIX: use ASCII "CO2" in column names to avoid pandas Styler Unicode mismatch on Python 3.14
     table_df.columns = [
         "Vehicle", "Category",
         "Mfg CO2 (t)", "Operational CO2 (t)", "Total CO2 (t)", "WtW g/km"
     ]
     table_df = table_df.sort_values("Total CO2 (t)")
 
-    # FIX: plain st.dataframe — no .style.background_gradient() to avoid Styler subset mismatch
     st.dataframe(
         table_df,
         use_container_width=True,
@@ -318,7 +331,6 @@ with tab2:
 
         st.divider()
 
-        # Key metrics
         v_data = get_lifetime_co2(selected_vehicle_key, annual_km, vehicle_life, selected_state, grid_year)
         b_data = get_lifetime_co2(selected_baseline_key, annual_km, vehicle_life, selected_state, grid_year)
 
@@ -331,14 +343,12 @@ with tab2:
                   f"{b_data['total_co2_t']:.1f} t")
 
     with col_right:
-        # Cumulative CO2 chart
         max_plot_km = 200_000
         v_curve = get_cumulative_co2_curve(selected_vehicle_key, selected_state, grid_year, max_km=max_plot_km)
         b_curve = get_cumulative_co2_curve(selected_baseline_key, selected_state, grid_year, max_km=max_plot_km)
 
         fig2 = go.Figure()
 
-        # Baseline line
         fig2.add_trace(go.Scatter(
             x=b_curve["km"],
             y=b_curve["co2_t"],
@@ -347,7 +357,6 @@ with tab2:
             hovertemplate="km: %{x:,.0f}<br>CO\u2082: %{y:.2f} t<extra></extra>",
         ))
 
-        # Subject vehicle line
         fig2.add_trace(go.Scatter(
             x=v_curve["km"],
             y=v_curve["co2_t"],
@@ -356,7 +365,6 @@ with tab2:
             hovertemplate="km: %{x:,.0f}<br>CO\u2082: %{y:.2f} t<extra></extra>",
         ))
 
-        # Break-even vertical line
         if not be["never"]:
             be_km = be["breakeven_km"]
             fig2.add_vline(
@@ -368,7 +376,6 @@ with tab2:
                 annotation_font_size=11,
             )
 
-        # Annual km reference markers
         for yr_mark in [5, 10, 15]:
             km_mark = yr_mark * annual_km
             if km_mark <= max_plot_km:
@@ -411,7 +418,6 @@ with tab2:
 with tab3:
     st.subheader("State-wise Grid Emission Factors & BEV Performance")
 
-    # --- Grid factor bar chart ---
     states_list = list(STATE_GRID_FACTORS.keys())
     eff_factors = [get_grid_intensity(s, grid_year) for s in states_list]
 
@@ -427,7 +433,6 @@ with tab3:
 
     colors_state = [grid_color(v) for v in eff_factors]
 
-    # Sort by factor
     state_df = pd.DataFrame({"state": states_list, "eff_factor": eff_factors, "color": colors_state})
     state_df = state_df.sort_values("eff_factor")
 
@@ -439,7 +444,6 @@ with tab3:
         hovertemplate="<b>%{y}</b><br>Effective grid: %{x:.3f} kg CO\u2082/kWh<extra></extra>",
     ))
 
-    # Legend annotations
     fig3.add_trace(go.Scatter(x=[None], y=[None], mode="markers",
         marker=dict(size=10, color="#2D9E6B"), name="< 0.50 kg/kWh (Green)"))
     fig3.add_trace(go.Scatter(x=[None], y=[None], mode="markers",
@@ -471,7 +475,6 @@ with tab3:
 
     st.divider()
 
-    # --- BEV state analysis table ---
     st.subheader("BEV Performance by State vs Petrol (NA)")
     bev_state_results = get_state_bev_analysis(annual_km, vehicle_life, grid_year)
     bev_df = pd.DataFrame(bev_state_results)
@@ -484,13 +487,11 @@ with tab3:
     bev_display = bev_df[[
         "state", "grid_factor_eff", "bev_total_co2_t", "bev_vs_baseline_label", "breakeven_display"
     ]].copy()
-    # FIX: use ASCII "CO2" in column names to avoid pandas Styler Unicode mismatch on Python 3.14
     bev_display.columns = [
         "State", "Grid Factor (kg CO2/kWh)", "BEV Lifetime CO2 (t)",
         "BEV vs Petrol_NA", "Break-even km"
     ]
 
-    # FIX: plain st.dataframe — no .style.background_gradient() to avoid Styler subset mismatch
     st.dataframe(
         bev_display,
         use_container_width=True,
@@ -547,7 +548,6 @@ with tab4:
             hovertemplate=f"<b>BEV ({state})</b><br>Year: %{{x}}<br>CO\u2082: %{{y:.1f}} t<extra></extra>",
         ))
 
-        # Find break-even year (where BEV drops below petrol)
         for i, (yr, val) in enumerate(zip(years, co2_vals)):
             if val < baseline_co2:
                 fig4.add_annotation(
@@ -561,7 +561,6 @@ with tab4:
                 )
                 break
 
-    # Petrol reference line
     fig4.add_hline(
         y=baseline_co2,
         line_dash="dash",
@@ -595,7 +594,6 @@ with tab4:
 
     st.divider()
 
-    # --- CNG Methane Leakage Sensitivity ---
     st.subheader("CNG Methane Leakage Sensitivity")
 
     leakage_pct = st.slider(
@@ -608,7 +606,6 @@ with tab4:
              "1.5% is a conservative estimate; 3% is a plausible upper bound.",
     )
 
-    leakage_rates = [r / 10 for r in range(1, 11)]  # 0.1 to 1.0
     leakage_rates_pct = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0]
     leakage_rates_frac = [r / 100 for r in leakage_rates_pct]
 
@@ -619,7 +616,6 @@ with tab4:
 
     petrol_co2 = get_lifetime_co2("Petrol_NA", annual_km, vehicle_life, selected_state, grid_year)["total_co2_t"]
 
-    # Find crossover
     crossover_pct = None
     for i, (rate, val) in enumerate(zip(leakage_rates_pct, cng_co2_vals)):
         if val >= petrol_co2:
@@ -638,7 +634,6 @@ with tab4:
         hovertemplate="Leakage: %{x:.1f}%<br>CO\u2082: %{y:.1f} t<extra></extra>",
     ))
 
-    # Current slider value marker
     cng_current = get_lifetime_co2("CNG_Dedicated", annual_km, vehicle_life, selected_state, grid_year, leakage_pct / 100)["total_co2_t"]
     fig5.add_trace(go.Scatter(
         x=[leakage_pct],
@@ -772,6 +767,752 @@ For BEV: operational emissions = kWh/km × effective grid intensity (which alrea
 
 *This tool was built as part of an MIT portfolio project. All calculations are reproducible from the cited sources. No emission factors were estimated without a cited basis.*
 """)
+
+
+# ===========================================================================
+# TAB 6: TWO-WHEELERS
+# ===========================================================================
+
+TW_COLORS = {"petrol": "#E63946", "e20": "#2D9E6B", "cng": "#F4A261", "electric": "#457B9D"}
+
+with tab_two_wheeler:
+    st.subheader("Two-Wheeler Well-to-Wheel Analysis")
+    st.caption(
+        f"State: **{selected_state}** · Grid Year: **{grid_year}** · "
+        f"Effective Grid: **{effective_grid:.3f} kg CO\u2082/kWh** · "
+        "Fixed: 10,000 km/yr · 8 yr lifetime · 80,000 km total"
+    )
+
+    tw_results = run_two_wheeler_analysis(grid_intensity_kwh=grid_intensity)
+    tw_df = pd.DataFrame(tw_results)
+    tw_df_sorted = tw_df.sort_values("total_co2_t").reset_index(drop=True)
+
+    # --- Callout best / worst ---
+    tw_best = tw_df_sorted.iloc[0]
+    tw_worst = tw_df_sorted.iloc[-1]
+    col_a, col_b = st.columns(2)
+    with col_a:
+        st.markdown(
+            f'<div class="callout-best">🟢 <b>Lowest emission:</b> {tw_best["vehicle"]} — '
+            f'<b>{tw_best["total_co2_t"]:.3f} t</b> lifetime CO\u2082</div>',
+            unsafe_allow_html=True,
+        )
+    with col_b:
+        st.markdown(
+            f'<div class="callout-worst">🔴 <b>Highest emission:</b> {tw_worst["vehicle"]} — '
+            f'<b>{tw_worst["total_co2_t"]:.3f} t</b> lifetime CO\u2082</div>',
+            unsafe_allow_html=True,
+        )
+
+    st.divider()
+
+    # --- Plotly horizontal bar: total CO2 by vehicle, colour by fuel ---
+    fig_tw1 = go.Figure()
+    for fuel_key, fuel_color in TW_COLORS.items():
+        df_fuel = tw_df_sorted[tw_df_sorted["fuel"] == fuel_key]
+        if df_fuel.empty:
+            continue
+        fig_tw1.add_trace(go.Bar(
+            y=df_fuel["vehicle"],
+            x=df_fuel["total_co2_t"],
+            name=fuel_key.upper(),
+            orientation="h",
+            marker_color=fuel_color,
+            hovertemplate="<b>%{y}</b><br>Total CO\u2082: %{x:.3f} t<extra></extra>",
+        ))
+
+    fig_tw1.update_layout(
+        title=dict(text="Total Lifetime CO\u2082 by Vehicle (80,000 km)", font=dict(size=14)),
+        xaxis_title="Total Lifetime CO\u2082 (tonnes)",
+        yaxis_title="",
+        yaxis=dict(categoryorder="total ascending"),
+        barmode="overlay",
+        height=420,
+        plot_bgcolor="white",
+        paper_bgcolor="white",
+        font=dict(size=12),
+        legend_title="Fuel",
+        margin=dict(l=10, r=30, t=50, b=40),
+    )
+    fig_tw1.update_xaxes(showgrid=True, gridcolor="#eeeeee")
+    st.plotly_chart(fig_tw1, use_container_width=True)
+
+    # --- Plotly stacked horizontal bar: manufacturing + operational ---
+    fig_tw2 = go.Figure()
+    fig_tw2.add_trace(go.Bar(
+        y=tw_df_sorted["vehicle"],
+        x=tw_df_sorted["manufacturing_co2_t"],
+        name="Manufacturing CO\u2082",
+        orientation="h",
+        marker_color="#adb5bd",
+        hovertemplate="<b>%{y}</b><br>Mfg CO\u2082: %{x:.3f} t<extra></extra>",
+    ))
+    fig_tw2.add_trace(go.Bar(
+        y=tw_df_sorted["vehicle"],
+        x=tw_df_sorted["operational_co2_t"],
+        name="Operational CO\u2082",
+        orientation="h",
+        marker_color="#457B9D",
+        hovertemplate="<b>%{y}</b><br>Op CO\u2082: %{x:.3f} t<extra></extra>",
+    ))
+    fig_tw2.update_layout(
+        title=dict(text="Manufacturing vs Operational CO\u2082 (stacked)", font=dict(size=14)),
+        xaxis_title="CO\u2082 (tonnes)",
+        yaxis_title="",
+        yaxis=dict(categoryorder="total ascending"),
+        barmode="stack",
+        height=420,
+        plot_bgcolor="white",
+        paper_bgcolor="white",
+        font=dict(size=12),
+        margin=dict(l=10, r=30, t=50, b=40),
+    )
+    fig_tw2.update_xaxes(showgrid=True, gridcolor="#eeeeee")
+    st.plotly_chart(fig_tw2, use_container_width=True)
+    st.caption(
+        "Manufacturing CO\u2082 sources: IPCC AR6 Ch.10 (2022), IEA Global EV Outlook (2024). "
+        "Operational CO\u2082: JEC Well-to-Wheels Report v5, European Commission (2020)."
+    )
+
+    st.divider()
+
+    # --- Data table ---
+    tw_table = tw_df_sorted[[
+        "vehicle", "fuel", "manufacturing_co2_t", "operational_co2_t",
+        "total_co2_t", "operational_gkm", "co2_per_km_gkm_total"
+    ]].copy()
+    tw_table.columns = [
+        "Vehicle", "Fuel", "Mfg CO2 (t)", "Op CO2 (t)",
+        "Total CO2 (t)", "Op g/km", "Total WtW g/km"
+    ]
+    tw_table = tw_table.sort_values("Total CO2 (t)")
+    st.dataframe(tw_table, use_container_width=True, hide_index=True)
+
+    st.divider()
+
+    # --- Electric Two-Wheeler Range Intelligence ---
+    st.subheader("Electric Two-Wheeler Range Intelligence")
+    st.caption(
+        "IDC range: ARAI certified test-cycle figures. "
+        "Real-world range: 72% of IDC (Ather Energy / CredR India field study, 2023). "
+        "Daily commute baseline: 25 km/day (MoRTH Urban Mobility Report, 2024)."
+    )
+
+    ev_2w = [v for v in tw_results if v["type"] == "BEV"]
+
+    if ev_2w:
+        ev_short_names = [v["vehicle"].split("(")[0].strip() for v in ev_2w]
+
+        fig_tw_ev = go.Figure()
+        fig_tw_ev.add_trace(go.Bar(
+            x=ev_short_names,
+            y=[v["idc_range_km"] for v in ev_2w],
+            name="IDC Range (km)",
+            marker_color="#457B9D",
+            hovertemplate="<b>%{x}</b><br>IDC Range: %{y} km<extra></extra>",
+        ))
+        fig_tw_ev.add_trace(go.Bar(
+            x=ev_short_names,
+            y=[v["real_world_range_km"] for v in ev_2w],
+            name="Real-World Range (km)",
+            marker_color="#2D9E6B",
+            hovertemplate="<b>%{x}</b><br>Real-World Range: %{y} km<extra></extra>",
+        ))
+        fig_tw_ev.add_hline(
+            y=25,
+            line_dash="dash",
+            line_color="#E63946",
+            annotation_text="Daily commute: 25 km",
+            annotation_position="top right",
+            annotation_font_color="#E63946",
+            annotation_font_size=11,
+        )
+        fig_tw_ev.update_layout(
+            title=dict(text="IDC vs Real-World Range — Electric Two-Wheelers", font=dict(size=14)),
+            xaxis_title="Vehicle",
+            yaxis_title="Range (km)",
+            barmode="group",
+            height=360,
+            plot_bgcolor="white",
+            paper_bgcolor="white",
+            font=dict(size=12),
+            margin=dict(l=10, r=30, t=50, b=40),
+        )
+        fig_tw_ev.update_yaxes(showgrid=True, gridcolor="#eeeeee")
+        st.plotly_chart(fig_tw_ev, use_container_width=True)
+
+        # Metric cards
+        cols_ev = st.columns(len(ev_2w))
+        for i, ev in enumerate(ev_2w):
+            with cols_ev[i]:
+                rai = ev.get("rai")
+                if rai and rai > 2.0:
+                    rai_label = ":green[No Anxiety]"
+                elif rai and rai >= 1.0:
+                    rai_label = ":orange[Manageable]"
+                else:
+                    rai_label = ":red[Constrained]"
+                short_name = ev["vehicle"].split("(")[0].strip()
+                st.metric(
+                    label=short_name,
+                    value=f"{ev['idc_range_km']} km IDC",
+                    delta=f"{ev['real_world_range_km']} km real-world",
+                )
+                st.write(f"Battery: {ev['battery_kwh']} kWh")
+                st.write(f"RAI: {rai:.2f}" if rai else "RAI: N/A")
+                st.markdown(f"**{rai_label}**")
+
+    st.divider()
+
+    # =======================================================================
+    # TWO-WHEELER BREAK-EVEN CALCULATOR
+    # =======================================================================
+    st.subheader("Break-even Calculator \u2014 Two-Wheelers")
+    st.caption(
+        "At what total km does an electric scooter emit less lifetime CO\u2082 than a petrol baseline? "
+        "Fixed usage: 10,000 km/yr. Grid responds to sidebar state and year selection."
+    )
+
+    TW_ANNUAL_KM = TWO_WHEELER_DEFAULTS["annual_km"]       # 10,000
+    TW_LIFETIME  = TWO_WHEELER_DEFAULTS["lifetime_years"]  # 8
+
+    col_be_left, col_be_right = st.columns([1, 1.6])
+
+    with col_be_left:
+        tw_vehicle_names = list(TWO_WHEELERS.keys())
+        tw_be_vehicle = st.selectbox(
+            "Two-wheeler to analyse",
+            options=tw_vehicle_names,
+            index=tw_vehicle_names.index("Electric Scooter (Ola S1 Pro Gen2)"),
+            key="tw_be_vehicle",
+        )
+        tw_be_baseline = st.selectbox(
+            "Compare against",
+            options=tw_vehicle_names,
+            index=tw_vehicle_names.index("Petrol Scooter (Activa 125)"),
+            key="tw_be_baseline",
+        )
+
+        tw_v_data = calculate_two_wheeler_wtw(
+            tw_be_vehicle, TWO_WHEELERS[tw_be_vehicle],
+            grid_intensity, annual_km=TW_ANNUAL_KM, lifetime_years=TW_LIFETIME
+        )
+        tw_b_data = calculate_two_wheeler_wtw(
+            tw_be_baseline, TWO_WHEELERS[tw_be_baseline],
+            grid_intensity, annual_km=TW_ANNUAL_KM, lifetime_years=TW_LIFETIME
+        )
+
+        tw_mfg_v  = tw_v_data["manufacturing_co2_t"]
+        tw_mfg_b  = tw_b_data["manufacturing_co2_t"]
+        tw_gkm_v  = tw_v_data["operational_gkm"] / 1_000_000   # t/km
+        tw_gkm_b  = tw_b_data["operational_gkm"] / 1_000_000
+
+        tw_be_km = None
+        for km in range(0, 150_001, 500):
+            cum_v = tw_mfg_v + km * tw_gkm_v
+            cum_b = tw_mfg_b + km * tw_gkm_b
+            if cum_v <= cum_b:
+                tw_be_km = km
+                break
+
+        st.divider()
+
+        if tw_be_km is None:
+            st.metric("Break-even Point", "Never (within 150,000 km)")
+            st.markdown(
+                '<div class="callout-worst">This two-wheeler never achieves lower cumulative '
+                'CO\u2082 than the baseline within 150,000 km under the selected grid conditions.</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            tw_be_yr = tw_be_km / TW_ANNUAL_KM
+            st.metric("Break-even Point", f"{tw_be_km:,} km")
+            if tw_be_yr <= TW_LIFETIME:
+                st.markdown(
+                    f'<div class="callout-best">Break-even reached in <b>{tw_be_yr:.1f} years</b> '
+                    f'({tw_be_km:,} km) \u2014 within the 8-year vehicle life.</div>',
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.markdown(
+                    f'<div class="callout-worst">Break-even needs <b>{tw_be_yr:.1f} years</b> '
+                    f'({tw_be_km:,} km) \u2014 beyond the 8-year vehicle life on this grid.</div>',
+                    unsafe_allow_html=True,
+                )
+
+        st.divider()
+        mc1, mc2 = st.columns(2)
+        mc1.metric(
+            tw_be_vehicle[:22] + "\u2026" if len(tw_be_vehicle) > 22 else tw_be_vehicle,
+            f"{tw_v_data['total_co2_t']:.3f} t",
+            delta=f"{tw_v_data['total_co2_t'] - tw_b_data['total_co2_t']:+.3f} t vs baseline",
+            delta_color="inverse",
+        )
+        mc2.metric(
+            tw_be_baseline[:22] + "\u2026" if len(tw_be_baseline) > 22 else tw_be_baseline,
+            f"{tw_b_data['total_co2_t']:.3f} t",
+        )
+
+    with col_be_right:
+        km_range = list(range(0, 150_001, 1000))
+        cum_v_curve = [tw_mfg_v + km * tw_gkm_v for km in km_range]
+        cum_b_curve = [tw_mfg_b + km * tw_gkm_b for km in km_range]
+
+        fig_tw_be = go.Figure()
+        fig_tw_be.add_trace(go.Scatter(
+            x=km_range, y=cum_b_curve,
+            name=tw_be_baseline,
+            line=dict(color="#E63946", width=2.5),
+            hovertemplate="km: %{x:,.0f}<br>CO\u2082: %{y:.3f} t<extra></extra>",
+        ))
+        fig_tw_be.add_trace(go.Scatter(
+            x=km_range, y=cum_v_curve,
+            name=tw_be_vehicle,
+            line=dict(color="#457B9D", width=2.5),
+            hovertemplate="km: %{x:,.0f}<br>CO\u2082: %{y:.3f} t<extra></extra>",
+        ))
+
+        if tw_be_km is not None:
+            fig_tw_be.add_vline(
+                x=tw_be_km,
+                line_dash="dash", line_color="#6c757d",
+                annotation_text=f"Break-even: {tw_be_km:,} km",
+                annotation_position="top right",
+                annotation_font_size=11,
+            )
+
+        fig_tw_be.add_vline(
+            x=TW_ANNUAL_KM * TW_LIFETIME,
+            line_dash="dot", line_color="#cccccc", line_width=1,
+            annotation_text="8yr life",
+            annotation_position="bottom right",
+            annotation_font_size=9,
+            annotation_font_color="#aaaaaa",
+        )
+
+        fig_tw_be.update_layout(
+            title="Cumulative Lifetime CO\u2082 vs Total km \u2014 Two-Wheelers",
+            xaxis_title="Cumulative km",
+            yaxis_title="Cumulative CO\u2082 (tonnes)",
+            height=420,
+            plot_bgcolor="white", paper_bgcolor="white",
+            font=dict(size=12),
+            legend=dict(yanchor="top", y=0.99, xanchor="left", x=0.01),
+            margin=dict(l=10, r=20, t=50, b=40),
+        )
+        fig_tw_be.update_xaxes(showgrid=True, gridcolor="#eeeeee", tickformat=",")
+        fig_tw_be.update_yaxes(showgrid=True, gridcolor="#eeeeee")
+        st.plotly_chart(fig_tw_be, use_container_width=True)
+        st.caption(
+            "Y-intercept = manufacturing CO\u2082 (carbon debt). Slope = operational WtW g/km. "
+            "Dashed line = break-even point. Dotted = 8-year vehicle lifetime at 10,000 km/yr."
+        )
+
+    st.divider()
+
+    # =======================================================================
+    # TWO-WHEELER STATE GRID ANALYSIS
+    # =======================================================================
+    st.subheader("State Grid Analysis \u2014 Electric Two-Wheelers")
+    st.caption(
+        "How does lifetime CO\u2082 for each electric two-wheeler change across Indian states? "
+        "Grid intensity drives operational emissions. Manufacturing CO\u2082 is constant across states."
+    )
+
+    states_list_tw = list(STATE_GRID_FACTORS.keys())
+    ev_2w_keys = [v for v in TWO_WHEELERS if TWO_WHEELERS[v]["type"] == "BEV"]
+
+    fig_tw_state = go.Figure()
+    TW_EV_COLORS = ["#457B9D", "#2D9E6B", "#F4A261", "#E63946"]
+
+    for idx, ev_key in enumerate(ev_2w_keys):
+        co2_by_state = []
+        for state in states_list_tw:
+            gi = get_grid_intensity(state, grid_year)
+            result = calculate_two_wheeler_wtw(
+                ev_key, TWO_WHEELERS[ev_key], gi,
+                annual_km=TW_ANNUAL_KM, lifetime_years=TW_LIFETIME
+            )
+            co2_by_state.append(result["total_co2_t"])
+
+        fig_tw_state.add_trace(go.Scatter(
+            x=states_list_tw,
+            y=co2_by_state,
+            name=ev_key.split("(")[-1].replace(")", ""),
+            mode="lines+markers",
+            line=dict(color=TW_EV_COLORS[idx % len(TW_EV_COLORS)], width=2),
+            marker=dict(size=7),
+            hovertemplate="<b>%{x}</b><br>CO\u2082: %{y:.3f} t<extra></extra>",
+        ))
+
+    petrol_ref = calculate_two_wheeler_wtw(
+        "Petrol Scooter (Activa 125)", TWO_WHEELERS["Petrol Scooter (Activa 125)"],
+        get_grid_intensity("National Average", grid_year),
+        annual_km=TW_ANNUAL_KM, lifetime_years=TW_LIFETIME
+    )
+    fig_tw_state.add_hline(
+        y=petrol_ref["total_co2_t"],
+        line_dash="dash", line_color="#E63946", line_width=1.5,
+        annotation_text=f"Petrol Activa 125: {petrol_ref['total_co2_t']:.2f} t",
+        annotation_position="bottom right",
+        annotation_font_size=10,
+        annotation_font_color="#E63946",
+    )
+
+    fig_tw_state.update_layout(
+        title="Electric Two-Wheeler Lifetime CO\u2082 by Indian State (80,000 km)",
+        xaxis_title="State",
+        yaxis_title="Total Lifetime CO\u2082 (tonnes)",
+        height=420,
+        plot_bgcolor="white", paper_bgcolor="white",
+        font=dict(size=11),
+        legend=dict(yanchor="top", y=0.99, xanchor="right", x=0.99),
+        margin=dict(l=10, r=20, t=50, b=80),
+    )
+    fig_tw_state.update_xaxes(showgrid=True, gridcolor="#eeeeee", tickangle=45)
+    fig_tw_state.update_yaxes(showgrid=True, gridcolor="#eeeeee")
+    st.plotly_chart(fig_tw_state, use_container_width=True)
+    st.caption(
+        "States where electric scooter line is BELOW the red dashed petrol reference = EV is already better. "
+        "States above the line = EV has higher lifetime CO\u2082 than petrol on that grid. "
+        "Grid data: CEA CO\u2082 Baseline Ver 20.0 (Dec 2024)."
+    )
+
+
+# ===========================================================================
+# TAB 7: THREE-WHEELERS
+# ===========================================================================
+
+THREE_COLORS = {"ICE": "#F4A261", "BEV": "#457B9D"}
+
+with tab_three_wheeler:
+    st.subheader("Three-Wheeler Well-to-Wheel Analysis")
+    st.warning(
+        "**Different lifetime distances:** Auto rickshaws use 320,000 km (40,000 km/yr × 8 yr); "
+        "Totos use 125,000 km (25,000 km/yr × 5 yr). "
+        "Total CO2 figures are **NOT directly comparable** across categories. "
+        "Use the **Total WtW g/km** column for cross-category comparison."
+    )
+
+    thw_results = run_three_wheeler_analysis(grid_intensity_kwh=grid_intensity)
+    thw_df = pd.DataFrame(thw_results)
+
+    auto_df = thw_df[thw_df["vehicle_subtype"] == "auto"].copy().reset_index(drop=True)
+    toto_df = thw_df[thw_df["vehicle_subtype"] == "toto"].copy().reset_index(drop=True)
+
+    auto_sorted = auto_df.sort_values("total_co2_t").reset_index(drop=True)
+    toto_sorted = toto_df.sort_values("total_co2_t").reset_index(drop=True)
+
+    st.divider()
+
+    # -----------------------------------------------------------------------
+    # AUTO RICKSHAW SECTION
+    # -----------------------------------------------------------------------
+    st.subheader("Auto Rickshaw Analysis (320,000 km lifetime)")
+
+    # Horizontal bar: total CO2
+    fig_auto1 = go.Figure()
+    for type_key, type_color in THREE_COLORS.items():
+        df_t = auto_sorted[auto_sorted["type"] == type_key]
+        if df_t.empty:
+            continue
+        fig_auto1.add_trace(go.Bar(
+            y=df_t["vehicle"],
+            x=df_t["total_co2_t"],
+            name=type_key,
+            orientation="h",
+            marker_color=type_color,
+            hovertemplate="<b>%{y}</b><br>Total CO\u2082: %{x:.3f} t<extra></extra>",
+        ))
+    fig_auto1.update_layout(
+        title=dict(text="Total Lifetime CO\u2082 — Auto Rickshaws (320,000 km)", font=dict(size=14)),
+        xaxis_title="Total Lifetime CO\u2082 (tonnes)",
+        yaxis_title="",
+        yaxis=dict(categoryorder="total ascending"),
+        barmode="overlay",
+        height=280,
+        plot_bgcolor="white",
+        paper_bgcolor="white",
+        font=dict(size=12),
+        margin=dict(l=10, r=30, t=50, b=40),
+    )
+    fig_auto1.update_xaxes(showgrid=True, gridcolor="#eeeeee")
+    st.plotly_chart(fig_auto1, use_container_width=True)
+
+    # Stacked bar: manufacturing + operational
+    fig_auto2 = go.Figure()
+    fig_auto2.add_trace(go.Bar(
+        y=auto_sorted["vehicle"],
+        x=auto_sorted["manufacturing_co2_t"],
+        name="Manufacturing CO\u2082",
+        orientation="h",
+        marker_color="#adb5bd",
+        hovertemplate="<b>%{y}</b><br>Mfg CO\u2082: %{x:.3f} t<extra></extra>",
+    ))
+    fig_auto2.add_trace(go.Bar(
+        y=auto_sorted["vehicle"],
+        x=auto_sorted["operational_co2_t"],
+        name="Operational CO\u2082",
+        orientation="h",
+        marker_color="#457B9D",
+        hovertemplate="<b>%{y}</b><br>Op CO\u2082: %{x:.3f} t<extra></extra>",
+    ))
+    fig_auto2.update_layout(
+        title=dict(text="Manufacturing vs Operational CO\u2082 — Autos (stacked)", font=dict(size=14)),
+        xaxis_title="CO\u2082 (tonnes)",
+        yaxis_title="",
+        yaxis=dict(categoryorder="total ascending"),
+        barmode="stack",
+        height=280,
+        plot_bgcolor="white",
+        paper_bgcolor="white",
+        font=dict(size=12),
+        margin=dict(l=10, r=30, t=50, b=40),
+    )
+    fig_auto2.update_xaxes(showgrid=True, gridcolor="#eeeeee")
+    st.plotly_chart(fig_auto2, use_container_width=True)
+
+    # Auto data table
+    auto_table = auto_sorted[[
+        "vehicle", "type", "manufacturing_co2_t", "operational_co2_t",
+        "total_co2_t", "operational_gkm", "co2_per_km_gkm_total"
+    ]].copy()
+    auto_table.columns = [
+        "Vehicle", "Type", "Mfg CO2 (t)", "Op CO2 (t)",
+        "Total CO2 (t)", "Op g/km", "Total WtW g/km"
+    ]
+    st.dataframe(auto_table, use_container_width=True, hide_index=True)
+
+    st.divider()
+
+    # -----------------------------------------------------------------------
+    # TOTO SECTION
+    # -----------------------------------------------------------------------
+    st.subheader("Toto Analysis (125,000 km lifetime)")
+    st.caption(
+        "No ARAI certification exists for the toto segment. "
+        "Range figures are unverified manufacturer claims."
+    )
+
+    # Three-bar stacked: manufacturing_body + battery_replacement + operational
+    fig_toto = go.Figure()
+    fig_toto.add_trace(go.Bar(
+        y=toto_sorted["vehicle"],
+        x=toto_sorted["manufacturing_co2_t"],
+        name="Manufacturing (body)",
+        orientation="h",
+        marker_color="#adb5bd",
+        hovertemplate="<b>%{y}</b><br>Mfg CO\u2082: %{x:.3f} t<extra></extra>",
+    ))
+    fig_toto.add_trace(go.Bar(
+        y=toto_sorted["vehicle"],
+        x=toto_sorted["battery_replacement_co2_t"],
+        name="Battery Replacement CO\u2082",
+        orientation="h",
+        marker_color="#E63946",
+        hovertemplate="<b>%{y}</b><br>Battery Replacement CO\u2082: %{x:.3f} t<extra></extra>",
+    ))
+    fig_toto.add_trace(go.Bar(
+        y=toto_sorted["vehicle"],
+        x=toto_sorted["operational_co2_t"],
+        name="Operational CO\u2082",
+        orientation="h",
+        marker_color="#457B9D",
+        hovertemplate="<b>%{y}</b><br>Op CO\u2082: %{x:.3f} t<extra></extra>",
+    ))
+    fig_toto.update_layout(
+        title=dict(text="CO\u2082 Breakdown — Totos (125,000 km, incl. battery replacement)", font=dict(size=14)),
+        xaxis_title="CO\u2082 (tonnes)",
+        yaxis_title="",
+        yaxis=dict(categoryorder="total ascending"),
+        barmode="stack",
+        height=260,
+        plot_bgcolor="white",
+        paper_bgcolor="white",
+        font=dict(size=12),
+        margin=dict(l=10, r=30, t=50, b=40),
+    )
+    fig_toto.update_xaxes(showgrid=True, gridcolor="#eeeeee")
+    st.plotly_chart(fig_toto, use_container_width=True)
+
+    # Toto data table
+    toto_table = toto_sorted[[
+        "vehicle", "type", "manufacturing_co2_t", "battery_replacement_co2_t",
+        "operational_co2_t", "total_co2_t", "operational_gkm", "co2_per_km_gkm_total"
+    ]].copy()
+    toto_table.columns = [
+        "Vehicle", "Type", "Mfg CO2 (t)", "Battery Replacement CO2 (t)",
+        "Op CO2 (t)", "Total CO2 (t)", "Op g/km", "Total WtW g/km"
+    ]
+    st.dataframe(toto_table, use_container_width=True, hide_index=True)
+
+    st.divider()
+
+    # --- Research finding callout ---
+    lead_acid = next((v for v in thw_results if "Lead" in v["vehicle"]), None)
+    li_toto = next((v for v in thw_results if "Lithium" in v["vehicle"]), None)
+    if lead_acid and li_toto:
+        pct_penalty = round(
+            ((lead_acid["total_co2_t"] - li_toto["total_co2_t"]) / li_toto["total_co2_t"]) * 100, 1
+        )
+        st.markdown(
+            f'<div class="callout-worst">'
+            f'<b>Research Finding:</b> Lead-acid toto emits <b>{lead_acid["total_co2_t"]:.3f} t</b> '
+            f'vs lithium toto at <b>{li_toto["total_co2_t"]:.3f} t</b> — '
+            f'a <b>{pct_penalty}% penalty</b>. '
+            f'Battery replacements alone account for <b>{lead_acid["battery_replacement_co2_t"]:.3f} t CO\u2082</b> '
+            f'— a hidden lifecycle cost invisible in standard analyses. '
+            f'On West Bengal grid (1.024 kg CO\u2082/kWh) this penalty increases further.'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+
+    # --- Electric Three-Wheeler Range Intelligence ---
+    st.subheader("Electric Three-Wheeler Range Intelligence")
+    st.caption(
+        "Real-world range: 72% of manufacturer claimed range. "
+        "Daily commute baseline: 25 km/day (MoRTH Urban Mobility Report, 2024). "
+        "Note: Toto range figures are unverified manufacturer claims — no ARAI certification exists for this segment."
+    )
+
+    ev_3w = [v for v in thw_results if v["type"] == "BEV"]
+
+    if ev_3w:
+        ev3_short = [v["vehicle"].split("(")[0].strip() for v in ev_3w]
+
+        fig_3w_ev = go.Figure()
+        fig_3w_ev.add_trace(go.Bar(
+            x=ev3_short,
+            y=[v["idc_range_km"] for v in ev_3w],
+            name="IDC / Claimed Range (km)",
+            marker_color="#457B9D",
+            hovertemplate="<b>%{x}</b><br>IDC/Claimed Range: %{y} km<extra></extra>",
+        ))
+        fig_3w_ev.add_trace(go.Bar(
+            x=ev3_short,
+            y=[v["real_world_range_km"] for v in ev_3w],
+            name="Real-World Range (km)",
+            marker_color="#2D9E6B",
+            hovertemplate="<b>%{x}</b><br>Real-World Range: %{y} km<extra></extra>",
+        ))
+        fig_3w_ev.add_hline(
+            y=25,
+            line_dash="dash",
+            line_color="#E63946",
+            annotation_text="Daily commute: 25 km",
+            annotation_position="top right",
+            annotation_font_color="#E63946",
+            annotation_font_size=11,
+        )
+        fig_3w_ev.update_layout(
+            title=dict(text="IDC vs Real-World Range — Electric Three-Wheelers", font=dict(size=14)),
+            xaxis_title="Vehicle",
+            yaxis_title="Range (km)",
+            barmode="group",
+            height=360,
+            plot_bgcolor="white",
+            paper_bgcolor="white",
+            font=dict(size=12),
+            margin=dict(l=10, r=30, t=50, b=40),
+        )
+        fig_3w_ev.update_yaxes(showgrid=True, gridcolor="#eeeeee")
+        st.plotly_chart(fig_3w_ev, use_container_width=True)
+
+        cols_ev3 = st.columns(len(ev_3w))
+        for i, ev in enumerate(ev_3w):
+            with cols_ev3[i]:
+                rai = ev.get("rai")
+                if rai and rai > 2.0:
+                    rai_label = ":green[No Anxiety]"
+                elif rai and rai >= 1.0:
+                    rai_label = ":orange[Manageable]"
+                else:
+                    rai_label = ":red[Constrained]"
+                short_name = ev["vehicle"].split("(")[0].strip()
+                st.metric(
+                    label=short_name,
+                    value=f"{ev['idc_range_km']} km claimed",
+                    delta=f"{ev['real_world_range_km']} km real-world",
+                )
+                st.write(f"Battery: {ev['battery_kwh']} kWh")
+                st.write(f"RAI: {rai:.2f}" if rai else "RAI: N/A")
+                st.markdown(f"**{rai_label}**")
+
+    st.divider()
+
+    # =======================================================================
+    # THREE-WHEELER STATE GRID ANALYSIS — ELECTRIC AUTOS
+    # =======================================================================
+    st.subheader("State Grid Analysis \u2014 Electric Auto Rickshaws")
+    st.caption(
+        "How does electric auto lifetime CO\u2082 vary across Indian states? "
+        "CNG auto is state-independent (no grid dependency) and shown as flat reference."
+    )
+
+    AUTO_ANNUAL_KM = THREE_WHEELER_DEFAULTS["auto"]["annual_km"]     # 40,000
+    AUTO_LIFETIME  = THREE_WHEELER_DEFAULTS["auto"]["lifetime_years"] # 8
+
+    ev_auto_keys = [k for k, v in THREE_WHEELERS.items()
+                    if v["type"] == "BEV" and v.get("vehicle_subtype") == "auto"]
+    cng_auto_key = "CNG Auto Rickshaw (Bajaj RE CNG)"
+
+    states_list_3w = list(STATE_GRID_FACTORS.keys())
+
+    fig_3w_state = go.Figure()
+    AUTO_EV_COLORS = ["#457B9D", "#2D9E6B"]
+
+    for idx, ev_key in enumerate(ev_auto_keys):
+        co2_by_state = []
+        for state in states_list_3w:
+            gi = get_grid_intensity(state, grid_year)
+            result = calculate_three_wheeler_wtw(
+                ev_key, THREE_WHEELERS[ev_key], gi,
+                annual_km=AUTO_ANNUAL_KM, lifetime_years=AUTO_LIFETIME
+            )
+            co2_by_state.append(result["total_co2_t"])
+        fig_3w_state.add_trace(go.Scatter(
+            x=states_list_3w,
+            y=co2_by_state,
+            name=ev_key.split("(")[0].strip(),
+            mode="lines+markers",
+            line=dict(color=AUTO_EV_COLORS[idx % len(AUTO_EV_COLORS)], width=2),
+            marker=dict(size=7),
+            hovertemplate="<b>%{x}</b><br>CO\u2082: %{y:.2f} t<extra></extra>",
+        ))
+
+    cng_ref = calculate_three_wheeler_wtw(
+        cng_auto_key, THREE_WHEELERS[cng_auto_key],
+        get_grid_intensity("National Average", grid_year),
+        annual_km=AUTO_ANNUAL_KM, lifetime_years=AUTO_LIFETIME
+    )
+    fig_3w_state.add_hline(
+        y=cng_ref["total_co2_t"],
+        line_dash="dash", line_color="#F4A261", line_width=2,
+        annotation_text=f"CNG Auto (Bajaj RE): {cng_ref['total_co2_t']:.1f} t (grid-independent)",
+        annotation_position="bottom right",
+        annotation_font_size=10,
+        annotation_font_color="#F4A261",
+    )
+
+    fig_3w_state.update_layout(
+        title="Electric Auto Lifetime CO\u2082 by Indian State (320,000 km)",
+        xaxis_title="State",
+        yaxis_title="Total Lifetime CO\u2082 (tonnes)",
+        height=420,
+        plot_bgcolor="white", paper_bgcolor="white",
+        font=dict(size=11),
+        legend=dict(yanchor="top", y=0.99, xanchor="right", x=0.99),
+        margin=dict(l=10, r=20, t=50, b=80),
+    )
+    fig_3w_state.update_xaxes(showgrid=True, gridcolor="#eeeeee", tickangle=45)
+    fig_3w_state.update_yaxes(showgrid=True, gridcolor="#eeeeee")
+    st.plotly_chart(fig_3w_state, use_container_width=True)
+    st.caption(
+        "Electric autos below the orange dashed CNG reference line = already cleaner than CNG in that state. "
+        "Electric autos above = CNG is still the lower-carbon option on that state grid. "
+        "CNG auto CO\u2082 is constant across states (no grid dependency). "
+        "Grid data: CEA CO\u2082 Baseline Ver 20.0 (Dec 2024)."
+    )
 
 
 # ---------------------------------------------------------------------------

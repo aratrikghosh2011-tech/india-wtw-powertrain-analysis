@@ -54,7 +54,22 @@ def get_grid_intensity(state: str, year: int = 2026) -> float:
     state_ratio = state_gen_2026 / national_gen_2026
 
     # National generation factor for target year
-    national_gen_year = GRID_SCENARIOS.get(year, GRID_SCENARIOS[2026])
+    years_available = sorted(GRID_SCENARIOS.keys())
+    if year in GRID_SCENARIOS:
+        national_gen_year = GRID_SCENARIOS[year]
+    else:
+        lower = max([y for y in years_available if y <= year], default=years_available[0])
+        upper = min([y for y in years_available if y >= year], default=years_available[-1])
+        if lower == upper:
+            national_gen_year = GRID_SCENARIOS[lower]
+        else:
+            ratio = (year - lower) / (upper - lower)
+            national_gen_year = (
+                GRID_SCENARIOS[lower]
+                + ratio * (GRID_SCENARIOS[upper] - GRID_SCENARIOS[lower])
+            )
+            # Linear interpolation between known CEA grid scenario years
+            # Source: CEA CO2 Baseline Ver 20.0 + IEA India Energy Outlook 2030
 
     # State generation factor for target year
     state_gen_year = national_gen_year * state_ratio

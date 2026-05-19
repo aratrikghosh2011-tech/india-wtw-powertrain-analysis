@@ -336,7 +336,8 @@ TWO_WHEELERS = {
         "fuel_economy_kmpl": None,
         "battery_kwh": 3.97,               # Ola Electric official spec + ARAI IDC certification 2024
         "idc_range_km": 195,               # ARAI IDC certified range; Ola S1 Pro Gen2
-        "energy_consumption_wh_km": 28.0,  # 3970 Wh / 195 km ÷ 0.92 charging efficiency; ARAI IDC
+        "energy_consumption_wh_km": 22.1,  # 3970 Wh / 195 km IDC / 0.92 charging efficiency
+                                             # IDC-derived basis, consistent with TVS and Chetak
         "charging_efficiency": 0.92,        # Li-ion standard; IEA Battery Technology Report 2023
         "manufacturing_co2_t": 0.40,        # Body: JEC WtW v5 scaled; Battery: 90 kgCO2/kWh × 3.97 kWh = 0.357t
                                             # Total body+battery = 0.40 + 0.36 = 0.76t — split for transparency
@@ -350,7 +351,8 @@ TWO_WHEELERS = {
         "fuel_economy_kmpl": None,
         "battery_kwh": 3.70,               # Ather Energy official spec + ARAI IDC 2024
         "idc_range_km": 146,               # ARAI IDC certified range; Ather 450X Gen3
-        "energy_consumption_wh_km": 29.3,  # 3700 Wh / 146 km ÷ 0.92 charging efficiency
+        "energy_consumption_wh_km": 27.5,  # 3700 Wh / 146 km IDC / 0.92 charging efficiency
+                                             # IDC-derived; previous value used Chetak's range (126 km) by mistake
         "charging_efficiency": 0.92,
         "manufacturing_body_co2_t": 0.40,
         "manufacturing_battery_co2_t": 0.33, # 90 kgCO2/kWh × 3.70 kWh; IPCC AR6 Ch.10
